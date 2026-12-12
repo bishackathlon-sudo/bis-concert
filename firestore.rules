@@ -1,0 +1,211 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{db}/documents {
+    // Canal de livrare a codului, aprobat de echipă: scrie doar sesiunea de deploy, nimeni nu citește
+    match /deploy/{d} { allow write: if request.auth.uid == "y8fR6oQ6eqe8zK4bgybFsqO61Xu2"; }
+    function signedIn() { return request.auth != null; }
+    function isAdmin() {
+      return signedIn() && request.auth.token.email in ['bishackathlon@gmail.com'];
+    }
+
+    // Profilul de fan (ranguri, wrap): fiecare își scrie doar profilul lui
+    match /profiles/{uid} {
+      allow read, write: if signedIn() && request.auth.uid == uid;
+      allow read, delete: if isAdmin(); // adminul șterge profilurile la „Resetează demo-ul”
+    }
+
+    // Seara (festival): programul, artistul curent, Instagram-ul. Un document mic; scrie doar echipa.
+    match /nights/{nid} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+
+    match /concerts/{cid} {
+      function concert() { return get(/databases/$(db)/documents/concerts/$(cid)).data; }
+
+      allow read: if true;
+      allow write: if isAdmin();
+
+      // Numărul de fan: crește cu câte 1 la fiecare intrare
+      match /meta/counter {
+        allow read: if true;
+        allow create: if signedIn() && request.resource.data.nextFanNumber == 2;
+        allow update: if signedIn() && request.resource.data.nextFanNumber == resource.data.nextFanNumber + 1;
+        allow write: if isAdmin();
+      }
+      // Cifrele simulării (demo): le scrie doar adminul, le citește ecranul mare
+      match /meta/sim {
+        allow read: if true;
+        allow write: if isAdmin();
+      }
+      // Fundalul setului (meta/bg) și grafica cardului (meta/card), ca imagini comprimate (fără Storage pe Spark).
+      // Le citește doar ecranul mare, respectiv telefonul o dată, la card. Scrie doar echipa.
+      match /meta/{other} {
+        allow read: if other in ['bg', 'card'];
+        allow write: if isAdmin();
+      }
+
+      // Biletele: amprente SHA-256 ale emailurilor de pe bilete. Se pot verifica
+      // doar una câte una (fără listare); fanul își „revendică” un bilet liber.
+      match /tickets/{h} {
+        allow get: if signedIn();
+        // Intrare sau reintrare (alt telefon / sesiune nouă) cu același email de pe bilet.
+        // „voted” nu se poate schimba aici, deci reintrarea nu dă un vot nou.
+        allow update: if signedIn()
+          && request.resource.data.claimedBy == request.auth.uid
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['claimedBy', 'claimedAt', 'fanNumber']);
+        // Votul: cel care deține biletul îl marchează „votat”, o singură dată, în aceeași scriere cu votul
+        allow update: if signedIn()
+          && resource.data.get('claimedBy', null) == request.auth.uid
+          && resource.data.get('voted', false) == false
+          && request.resource.data.voted == true
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['voted'])
+          && existsAfter(/databases/$(db)/documents/concerts/$(cid)/votes/$(request.auth.uid));
+        allow read, write: if isAdmin();
+      }
+
+      // Fanii: date publice (fără email). Cu verificarea pornită, intră doar cine
+      // și-a revendicat un bilet în aceeași tranzacție.
+      match /fans/{uid} {
+        allow read: if true;
+        allow create: if signedIn() && request.auth.uid == uid
+          && (!concert().get('requireTicket', false)
+              || getAfter(/databases/$(db)/documents/concerts/$(cid)/tickets/$(getAfter(/databases/$(db)/documents/concerts/$(cid)/emails/$(uid)).data.ticket)).data.claimedBy == uid)
+          // Check-in la poartă: biletul trebuie să fi fost scanat la intrare
+          && (!concert().get('requireCheckin', false)
+              || get(/databases/$(db)/documents/concerts/$(cid)/tickets/$(getAfter(/databases/$(db)/documents/concerts/$(cid)/emails/$(uid)).data.ticket)).data.get('checkedIn', false) == true)
+          // Email verificat (Google): amprenta emailului din cont trebuie să fie chiar biletul
+          && (!concert().get('requireGoogle', false)
+              || (request.auth.token.get('email_verified', false) == true
+                  && hashing.sha256(request.auth.token.email.lower()).toHexString().lower()
+                     == getAfter(/databases/$(db)/documents/concerts/$(cid)/emails/$(uid)).data.ticket))
+          && request.resource.data.nickname is string
+          && request.resource.data.nickname.size() > 0
+          && request.resource.data.nickname.size() <= 24
+          && request.resource.data.get('place', '') is string
+          && request.resource.data.get('place', '').size() <= 60
+          && request.resource.data.simulated == false;
+        allow update: if signedIn() && request.auth.uid == uid
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['shared']);
+        allow write: if isAdmin();
+      }
+
+      // Voturile: un singur vot per telefon, doar cât votul e deschis
+      match /votes/{uid} {
+        allow read: if true;
+        allow create: if signedIn() && request.auth.uid == uid
+          && exists(/databases/$(db)/documents/concerts/$(cid)/fans/$(uid))
+          && concert().status == 'vote'
+          && request.resource.data.song in concert().bisCandidates
+          && request.resource.data.simulated == false
+          && voteWeightOk(request.resource.data.get('w', 1))
+          && (!concert().get('requireTicket', false) || ticketVotedNow());
+        allow write: if isAdmin();
+      }
+      // Votul ponderat (doar dacă echipa l-a pornit): x2 de la rangul Răgușit (1.000 de puncte). Altfel x1.
+      function voteWeightOk(w) {
+        return w == 1 || (w == 2 && concert().get('weighted', false) == true
+          && get(/databases/$(db)/documents/profiles/$(request.auth.uid)).data.get('points', 0) >= 1000);
+      }
+      // Cu verificarea biletului: votul trebuie să marcheze biletul ca „votat” (un bilet = un vot)
+      function ticketVotedNow() {
+        let t = get(/databases/$(db)/documents/concerts/$(cid)/emails/$(request.auth.uid)).data.ticket;
+        let tp = /databases/$(db)/documents/concerts/$(cid)/tickets/$(t);
+        return get(tp).data.get('voted', false) == false && getAfter(tp).data.voted == true;
+      }
+
+      // Contoarele „De unde ești?” (origins) și ale votului (tally): 10 documente, {total, c: {cheie: n}, last}.
+      // Fanul poate adăuga doar +1, pe o singură cheie, doar în aceeași scriere în care își creează
+      // documentul de fan / votul (deci o singură dată). Restul (refacere, resetare) doar adminul.
+      function plusOneOn(key) {
+        return request.resource.data.last == key
+          && (resource == null
+            ? request.resource.data.keys().hasOnly(['total', 'c', 'last'])
+              && request.resource.data.total == 1
+              && request.resource.data.c.keys().hasOnly([key])
+              && request.resource.data.c[key] == 1
+            : request.resource.data.diff(resource.data).affectedKeys().hasOnly(['total', 'c', 'last'])
+              && request.resource.data.total == resource.data.total + 1
+              && request.resource.data.c.diff(resource.data.c).affectedKeys().hasOnly([key])
+              && request.resource.data.c[key] == resource.data.c.get(key, 0) + 1);
+      }
+      function fanPath() { return /databases/$(db)/documents/concerts/$(cid)/fans/$(request.auth.uid); }
+      function votePath() { return /databases/$(db)/documents/concerts/$(cid)/votes/$(request.auth.uid); }
+
+      match /origins/{shard} {
+        allow read: if true;
+        allow create, update: if signedIn() && shard.matches('[0-9]')
+          && !exists(fanPath()) && existsAfter(fanPath())
+          && plusOneOn(getAfter(fanPath()).data.place);
+        allow write: if isAdmin();
+      }
+
+      // tally are în plus „w”: aceleași voturi, cu greutatea lor (1 sau 2). „c” rămâne numărul de voturi.
+      function plusWeightOn(key, wt) {
+        let n = request.resource.data;
+        let o = resource == null ? {} : resource.data;
+        return n.last == key
+          && n.keys().hasOnly(['total', 'c', 'last', 'w'])
+          && (resource == null
+            ? n.total == 1 && n.c.keys().hasOnly([key]) && n.c[key] == 1
+            : n.diff(o).affectedKeys().hasOnly(['total', 'c', 'last', 'w'])
+              && n.total == o.total + 1
+              && n.c.diff(o.c).affectedKeys().hasOnly([key])
+              && n.c[key] == o.c.get(key, 0) + 1)
+          && n.get('w', {}).diff(o.get('w', {})).affectedKeys().hasOnly([key])
+          && n.get('w', {}).get(key, 0) == o.get('w', {}).get(key, 0) + wt;
+      }
+
+      match /tally/{shard} {
+        allow read: if true;
+        allow create, update: if signedIn() && shard.matches('[0-9]')
+          && !exists(votePath()) && existsAfter(votePath())
+          && plusWeightOn(getAfter(votePath()).data.song, getAfter(votePath()).data.get('w', 1));
+        allow write: if isAdmin();
+      }
+
+      // Mesajele: fanul le creează „în așteptare”, adminul le aprobă
+      match /messages/{mid} {
+        allow read: if resource.data.status == 'approved'
+          || (signedIn() && resource.data.uid == request.auth.uid)
+          || isAdmin();
+        // Mesajele se pot scrie doar după „Start vot”. Filtrul de limbă rulează pe telefon:
+        // „filtered” = oprit de filtru (nu apare nicăieri, doar se numără în raport);
+        // „approved” direct doar când echipa a pus moderarea pe automat.
+        allow create: if signedIn()
+          && request.resource.data.uid == request.auth.uid
+          && concert().status in ['vote', 'reveal']
+          && (request.resource.data.status in ['pending', 'filtered']
+              || (request.resource.data.status == 'approved' && concert().get('modMode', 'manual') == 'auto'))
+          && request.resource.data.text is string
+          && request.resource.data.text.size() > 0
+          && request.resource.data.text.size() <= 120;
+        allow write: if isAdmin();
+      }
+
+      // Giveaway: înscrierea e automată cât merge timerul; fiecare fan o singură dată pe rundă.
+      // Câștigătorii îi alege panoul echipei (citește doar 1–3 înscrieri) și îi scrie în concert.giveaway.
+      match /giveaways/{gid}/entries/{uid} {
+        allow create: if signedIn() && request.auth.uid == uid
+          && concert().get('giveaway', {}).get('id', '') == gid
+          && concert().giveaway.state == 'run'
+          && exists(/databases/$(db)/documents/concerts/$(cid)/fans/$(uid))
+          && request.resource.data.keys().hasOnly(['r', 'at', 'nick', 'fanNumber'])
+          && request.resource.data.r is number && request.resource.data.r >= 0 && request.resource.data.r < 1
+          && request.resource.data.nick is string && request.resource.data.nick.size() <= 40;
+        allow get: if signedIn() && request.auth.uid == uid;
+        allow read, write: if isAdmin();
+      }
+
+      // Emailurile: fiecare își vede și își scrie doar emailul lui; echipa le vede pe toate.
+      // „marketing” = acordul pentru noutăți (opțional); exportul ia doar ce au acord.
+      match /emails/{uid} {
+        allow get: if signedIn() && request.auth.uid == uid;
+        allow create, update: if signedIn() && request.auth.uid == uid
+          && request.resource.data.email is string
+          && request.resource.data.email.size() <= 120;
+        allow read, write: if isAdmin();
+      }
+    }
+  }
+}
