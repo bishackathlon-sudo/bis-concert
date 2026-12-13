@@ -3,8 +3,8 @@ import { useSearchParams } from 'react-router-dom';
 import {
   collection, deleteField, doc, getCountFromServer, getDocs, limit, orderBy, query, serverTimestamp, setDoc, updateDoc, where, writeBatch,
 } from 'firebase/firestore';
-import { signInAnonymously, signInWithEmailAndPassword, signOut } from 'firebase/auth';
-import { auth, canUsePanel, db, isDemoAdmin, setDemoAdmin, useDocData, useQueryData, useUser } from '../firebase';
+import { signInWithEmailAndPassword, signOut } from 'firebase/auth';
+import { auth, canUsePanel, db, useDocData, useQueryData, useUser } from '../firebase';
 import { CITIES, DEMO_CONCERTS, NO_VOTES_NOTE, RANKS, SCREEN_NAMES, STATUSES, THEMES, flowPatch, emailHash, fmt, isEmail, normEmail, pl, themeOf, voteTally } from '../data';
 import { PLACES, findPlace } from '../places';
 import { rebuildCounters, tallyRows, useTally } from '../origins';
@@ -17,27 +17,18 @@ import { ReportView } from './Report';
 
 export default function Admin() {
   const user = useUser();
-  const [, setDemoTick] = useState(0);
   if (user === undefined) return <div className="admin" />;
-  if (!canUsePanel(user)) return <Login user={user} onDemo={() => setDemoTick((n) => n + 1)} />;
+  if (!canUsePanel(user)) return <Login user={user} />;
   return <Panel user={user} />;
 }
 
-function Login({ user, onDemo }) {
+function Login({ user }) {
   const [email, setEmail] = useState('');
   const [pass, setPass] = useState('');
   const [err, setErr] = useState('');
   async function go(e) {
     e.preventDefault(); setErr('');
     try { await signInWithEmailAndPassword(auth, email.trim(), pass); } catch (e2) { setErr('Email sau parolă greșită.'); }
-  }
-  async function demo() {
-    setErr('');
-    setDemoAdmin(true);
-    try {
-      if (!auth.currentUser || !auth.currentUser.isAnonymous) await signInAnonymously(auth);
-      onDemo();
-    } catch (e2) { setDemoAdmin(false); setErr('Nu am putut porni demo-ul. Mai încearcă o dată.'); }
   }
   return (
     <div className="admin login">
@@ -49,7 +40,7 @@ function Login({ user, onDemo }) {
         <label className="field"><span>Parolă</span><input type="password" value={pass} onChange={(e) => setPass(e.target.value)} autoComplete="current-password" /></label>
         {err && <p className="err">{err}</p>}
         <button className="btn">INTRĂ</button>
-        <button type="button" className="btn ghost demo-in" onClick={demo}>INTRĂ FĂRĂ PAROLĂ (DEMO)</button>
+        <a className="btn ghost demo-in" href="/sim/demo">VEZI DEMO-UL (FĂRĂ CONT)</a>
       </form>
     </div>
   );
@@ -129,7 +120,7 @@ function Panel({ user }) {
           <button className="ghost reset-demo" onClick={resetAll} disabled={resetting}>{resetting ? 'Resetăm…' : '↺ Resetează demo-ul'}</button>
           <button className="ghost" onClick={createDemo}>{concerts.length ? 'Refă concertele demo' : 'Creează concertele demo'}</button>
         </details>
-        <button className="ghost logout" onClick={() => { setDemoAdmin(false); signOut(auth); }}>Ieși ({isDemoAdmin(user) ? 'demo, fără parolă' : user.email})</button>
+        <button className="ghost logout" onClick={() => signOut(auth)}>Ieși ({user.email})</button>
       </aside>
       <main>
         {night && <NightBar night={night} concerts={concerts} selected={concert?.id} onSelect={(id) => setSel(id, night.id)} />}

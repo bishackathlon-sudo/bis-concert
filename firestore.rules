@@ -8,10 +8,9 @@ service cloud.firestore {
     function isOwner() {
       return signedIn() && request.auth.token.email in ['bishackathlon@gmail.com'];
     }
-    // Panoul: contul echipei SAU intrarea demo fără parolă (orice cont anonim) — cerută pentru jurizare.
-    // Pentru a închide demo-ul: lasă doar isOwner() aici.
+    // Panoul: doar contul echipei
     function isAdmin() {
-      return isOwner() || (signedIn() && request.auth.token.firebase.sign_in_provider == 'anonymous');
+      return isOwner();
     }
 
     // Profilul de fan (ranguri, wrap): fiecare își scrie doar profilul lui
