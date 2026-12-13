@@ -54,6 +54,18 @@ if (import.meta.env.VITE_EMULATOR === '1') {
   connectAuthEmulator(auth, 'http://127.0.0.1:9099', { disableWarnings: true });
 }
 export const ADMIN_EMAILS = ['bishackathlon@gmail.com'];
+// Intrarea demo în panou, fără parolă (pentru juriu): cont anonim + semn salvat în browser.
+// Regulile Firestore dau drepturi de panou oricărui cont anonim; emailurile fanilor rămân doar la contul echipei.
+const DEMO_KEY = 'bis-admin-demo';
+export function isDemoAdmin(user) {
+  try { return !!user && user.isAnonymous && localStorage.getItem(DEMO_KEY) === '1'; } catch { return false; }
+}
+export function setDemoAdmin(on) {
+  try { if (on) localStorage.setItem(DEMO_KEY, '1'); else localStorage.removeItem(DEMO_KEY); } catch { /* fără stocare: demo-ul ține până la reîncărcare */ }
+}
+export function canUsePanel(user) {
+  return !!user && ((!user.isAnonymous && ADMIN_EMAILS.includes(user.email)) || isDemoAdmin(user));
+}
 
 // Utilizatorul curent; pentru fani pornește automat o sesiune anonimă
 export function useUser({ anonymous = false } = {}) {

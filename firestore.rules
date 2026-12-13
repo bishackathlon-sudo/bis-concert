@@ -4,8 +4,14 @@ service cloud.firestore {
     // Canal de livrare a codului, aprobat de echipă: scrie doar sesiunea de deploy, nimeni nu citește
     match /deploy/{d} { allow write: if request.auth.uid == "y8fR6oQ6eqe8zK4bgybFsqO61Xu2"; }
     function signedIn() { return request.auth != null; }
-    function isAdmin() {
+    // Contul echipei (email + parolă)
+    function isOwner() {
       return signedIn() && request.auth.token.email in ['bishackathlon@gmail.com'];
+    }
+    // Panoul: contul echipei SAU intrarea demo fără parolă (orice cont anonim) — cerută pentru jurizare.
+    // Pentru a închide demo-ul: lasă doar isOwner() aici.
+    function isAdmin() {
+      return isOwner() || (signedIn() && request.auth.token.firebase.sign_in_provider == 'anonymous');
     }
 
     // Profilul de fan (ranguri, wrap): fiecare își scrie doar profilul lui
@@ -204,7 +210,8 @@ service cloud.firestore {
         allow create, update: if signedIn() && request.auth.uid == uid
           && request.resource.data.email is string
           && request.resource.data.email.size() <= 120;
-        allow read, write: if isAdmin();
+        // Emailurile fanilor: doar contul echipei, nu și intrarea demo
+        allow read, write: if isOwner();
       }
     }
   }

@@ -876,3 +876,6 @@ input.lit, select.lit { border-color: color-mix(in srgb, var(--acc) 75%, transpa
 /* Butonul „Simulare locală” din bara din stânga a panoului */
 .admin aside .simloc { display: block; text-align: center; text-decoration: none; margin: 4px 0; }
 .stepc a.ab.sim { text-decoration: none; text-align: center; }
+
+/* Intrarea demo fără parolă, pe ecranul de login */
+.login-box .demo-in { margin-top: 8px; width: 100%; }

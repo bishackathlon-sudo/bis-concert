@@ -145,3 +145,6 @@ Buton „▶ Simulare locală (fără Firebase)” în bara din stânga a panoul
 
 ### GitHub (13 dec., ~01:35)
 Repository public `bis-concert`, creat din `~/bis` din Cloud Shell cu `bash ~/r.sh` (fără `node_modules`, `dist`, `.firebase`). `.env` e inclus, la cererea echipei: are doar configurația web Firebase, fără parolă.
+
+### Publicat (13 dec., ~08:35) — intrare în panou fără parolă (demo pentru juriu)
+Pe ecranul de login din `/admin` e butonul „INTRĂ FĂRĂ PAROLĂ (DEMO)”: cont anonim + semn în browser → panoul real, cu toate butoanele. Regulile (bis-live-2): `isAdmin()` = contul echipei SAU orice cont anonim; emailurile fanilor rămân doar la contul echipei (`isOwner()`), deci exportul de emailuri și ștergerea lor la resetare nu merg din demo. Atenție: cât timp e pornit, orice cont anonim (și telefoanele fanilor) are drepturi de panou. Pentru închidere: în `firestore.rules`, `isAdmin()` = doar `isOwner()`, apoi publică regulile. Testat live: scriere de panou cu cont anonim = OK; citire emailuri cu cont anonim = refuzată.

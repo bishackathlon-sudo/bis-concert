@@ -4,7 +4,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { collection, doc, getCountFromServer, getDoc, getDocs, query, where } from 'firebase/firestore';
-import { ADMIN_EMAILS, db, useUser } from '../firebase';
+import { canUsePanel, db, useUser } from '../firebase';
 import { RANKS, fmt, pl, sgpl, themeOf } from '../data';
 import { PLACE_BY_KEY, findPlace } from '../places';
 import { tallyRows } from '../origins';
@@ -250,7 +250,7 @@ export default function Report() {
   const only = fromLink ? null : (last?.c || null);
   const user = useUser();
   if (user === undefined) return <div className="admin" />;
-  if (!user || user.isAnonymous || !ADMIN_EMAILS.includes(user.email)) {
+  if (!canUsePanel(user)) {
     return <div className="admin login"><div className="login-box"><Logo size={56} /><p className="ptxt">Raportul e doar pentru echipă.</p><Link className="btn" to="/admin">INTRĂ ÎN PANOU</Link></div></div>;
   }
   return <div className="report-page"><ReportView nightId={nightId} only={only} /></div>;

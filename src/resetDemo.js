@@ -18,7 +18,8 @@ export async function resetDemo(concerts) {
   let n = 0;
   for (const c of concerts) {
     for (const col of ['fans', 'votes', 'messages', 'emails', 'origins', 'tally']) {
-      n += await wipe(collection(db, 'concerts', c.id, col));
+      // Emailurile le poate șterge doar contul echipei; în intrarea demo le sărim
+      try { n += await wipe(collection(db, 'concerts', c.id, col)); } catch (e) { if (col !== 'emails') throw e; }
     }
     const tickets = await getDocs(collection(db, 'concerts', c.id, 'tickets'));
     const used = tickets.docs.filter((t) => t.data().claimedBy || t.data().voted);
